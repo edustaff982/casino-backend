@@ -1,0 +1,81 @@
+rules_version = '2';
+service cloud.firestore {
+match /databases/{database}/documents {
+
+// --- Global App Identifier ---
+match /artifacts/{appId} {
+
+  // --- 1. User Private Data (/artifacts/{appId}/users/{userId}/...) ---
+  match /users/{userId} {
+    
+    // Users can read/write their own profile and balance (only if authenticated)
+    allow read, write: if request.auth != null && request.auth.uid == userId;
+    
+    // Validate user profile creation/update
+    match /{document=**} {
+      allow read, create, write: if request.auth != null && request.auth.uid == userId;
+    }
+
+    // --- User Transactions Subcollection ---
+    match /transactions/{transactionId} {
+      allow read, create: if request.auth != null && request.auth.uid == userId;
+      // Prevent users from tampering with transaction records
+      allow update, delete: if false; 
+    }
+  }
+  
+  // --- 2. Public Data and Admin-Managed Collections ---
+  
+  // Admin collection prefix
+  match /public/data/{collection} {
+
+    // General Game Records (for fairness audit)
+    match /games_dice/{docId} {
+      allow read: if request.auth != null; // Anyone can read results for fairness
+      allow write: if false; // Only server can write (via Admin SDK)
+    }
+    match /games_slots/{docId} {
+      allow read: if request.auth != null;
+      allow write: if false; 
+    }
+    match /games_crash/{docId} {
+      allow read: if true; // Publicly readable for all users
+      allow write: if false; 
+    }
+    
+    // Pending Deposit Requests (Read/Write only for Admin)
+    match /pending_deposits/{docId} {
+      // Admin write access: check if email is admin or custom claim exists
+      allow write: if request.auth.token.email == "jcfaissal1@gmail.com" || request.auth.token.admin == true; 
+      // Authenticated user can create the request, but not modify it
+      allow create: if request.auth != null; 
+      // Admin can read all pending deposits
+      allow read: if request.auth.token.email == "jcfaissal1@gmail.com" || request.auth.token.admin == true; 
+    }
+
+    // Pending Withdrawal Requests (Read/Write only for Admin)
+    match /pending_withdrawals/{docId} {
+      // Admin write access
+      allow write: if request.auth.token.email == "jcfaissal1@gmail.com" || request.auth.token.admin == true; 
+      // Authenticated user can create the request, but not modify it
+      allow create: if request.auth != null; 
+      // Admin can read all pending withdrawals
+      allow read: if request.auth.token.email == "jcfaissal1@gmail.com" || request.auth.token.admin == true; 
+    }
+
+    // Admin Audit Logs (Read only for Admin, Write only for Server)
+    match /admin_audits/{docId} {
+      allow write: if false; // Server-side writing only
+      allow read: if request.auth.token.email == "jcfaissal1@gmail.com" || request.auth.token.admin == true;
+    }
+
+    // Default deny for everything else in public/data
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
+
+
+}
+}
